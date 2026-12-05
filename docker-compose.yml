@@ -1,0 +1,12 @@
+services:
+  app:
+    build: .
+    container_name: electiva-app
+    ports:
+      - "3000:3000"
+    volumes:
+      - datos:/data
+    restart: unless-stopped
+
+volumes:
+  datos:
