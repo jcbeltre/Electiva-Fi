@@ -1,0 +1,40 @@
+
+name: CI - Electiva Fi
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+jobs:
+  build-and-test:
+    name: Pruebas y construcción
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Descargar repositorio
+        uses: actions/checkout@v4
+
+      - name: Configurar Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Instalar dependencias
+        run: npm install
+
+      - name: Ejecutar pruebas automatizadas
+        run: npm test
+
+      - name: Analizar código con ESLint
+        run: npm run lint
+
+      - name: Construir imagen Docker
+        run: docker build -t electiva-fi-app:ci .
+
+      - name: Finalizar pipeline
+        run: echo "Pipeline CI ejecutado correctamente"
