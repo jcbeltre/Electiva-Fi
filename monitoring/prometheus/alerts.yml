@@ -1,0 +1,21 @@
+
+groups:
+  - name: electiva-fi-alertas
+    rules:
+      - alert: AplicacionNoDisponible
+        expr: up{job="electiva-fi"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "La aplicación Electiva-Fi no está disponible"
+          description: "Prometheus no puede comunicarse con la aplicación durante al menos un minuto."
+
+      - alert: ErroresHTTPElevados
+        expr: increase(app_http_errors_total[5m]) > 5
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Aumento de errores HTTP"
+          description: "La aplicación registró más de cinco errores HTTP 5xx en cinco minutos."
