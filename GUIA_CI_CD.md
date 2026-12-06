@@ -1,11 +1,14 @@
 # GUÍA DE INTEGRACIÓN Y DESPLIEGUE CONTINUO (CI/CD)
+
 ## Proyecto Electiva-Fi – Introducción a DevOps
 
 ## 1. Introducción
 
-Esta guía documenta la implementación de integración continua (CI) y despliegue continuo (CD) del proyecto Electiva-Fi.
+Esta guía documenta la implementación de integración continua (CI), despliegue continuo (CD) y análisis de seguridad del proyecto Electiva-Fi.
 
-Se utilizaron GitHub Actions y Docker para automatizar las pruebas, el análisis del código, la construcción de imágenes y su publicación en GitHub Container Registry (GHCR).
+Se utilizaron GitHub Actions y Docker para automatizar las pruebas, el análisis del código, la construcción de imágenes, su publicación en GitHub Container Registry (GHCR) y la verificación de disponibilidad de la aplicación mediante el endpoint `/health`.
+
+También se incorporó CodeQL para realizar análisis automatizado del código fuente.
 
 ## 2. Herramientas utilizadas
 
@@ -18,9 +21,10 @@ Se utilizaron GitHub Actions y Docker para automatizar las pruebas, el análisis
 | npm | Administración de dependencias |
 | Jest | Pruebas automatizadas |
 | ESLint | Análisis estático |
-| Docker | Construcción de imágenes |
+| CodeQL | Análisis de seguridad del código |
+| Docker | Construcción y ejecución de contenedores |
 | Docker Buildx | Construcción de imágenes |
-| GHCR | Almacenamiento de imágenes |
+| GHCR | Almacenamiento de imágenes Docker |
 
 ## 3. Estructura de los workflows
 
@@ -30,13 +34,15 @@ Los archivos de automatización se encuentran en:
 .github/
 └── workflows/
     ├── ci.yml
-    └── cd.yml
+    ├── cd.yml
+    └── codeql.yml
 ```
 
 Cada archivo tiene una responsabilidad específica:
 
-- ci.yml: integración continua, pruebas y construcción.
-- cd.yml: construcción y publicación de la imagen Docker.
+- `ci.yml`: integración continua, pruebas automatizadas, análisis ESLint y construcción de imagen.
+- `cd.yml`: construcción, publicación de la imagen Docker y verificación de disponibilidad.
+- `codeql.yml`: análisis de seguridad del código fuente.
 
 ## 4. Integración continua (CI)
 
@@ -52,15 +58,13 @@ name: CI - Electiva Fi
 
 Se configura para ejecutarse mediante:
 
-- Push a la rama main.
-- Pull requests dirigidos a main.
-- Ejecución manual mediante workflow_dispatch.
+- Push a la rama `main`.
+- Pull requests dirigidos a `main`.
+- Ejecución manual mediante `workflow_dispatch`.
 
 ### 4.2 Etapas del pipeline
 
 **Etapa 1. Descargar repositorio**
-
-Se utiliza:
 
 ```yaml
 uses: actions/checkout@v4
@@ -108,19 +112,17 @@ Verifica el código fuente e identifica posibles problemas de calidad.
 run: docker build -t electiva-fi-app:ci .
 ```
 
-Construye la imagen Docker del proyecto.
+Construye la imagen Docker del proyecto para comprobar que puede generarse correctamente.
 
 **Etapa 7. Finalizar pipeline**
 
-```yaml
-run: echo "Pipeline CI ejecutado correctamente"
-```
-
-Confirma la finalización del proceso.
+El workflow confirma la finalización del proceso cuando todas las etapas se ejecutan correctamente.
 
 ## 5. Despliegue continuo (CD)
 
 El segundo workflow automatiza la construcción y publicación de la imagen Docker en GitHub Container Registry.
+
+Además, se incorporó una etapa de verificación para comprobar que la imagen publicada puede ejecutarse y que la aplicación responde correctamente.
 
 ### 5.1 Configuración
 
@@ -136,7 +138,7 @@ Nombre del workflow:
 name: CD - Electiva Fi
 ```
 
-El proceso utiliza GitHub Actions para publicar la imagen del proyecto.
+El proceso se ejecuta cuando se realizan cambios en la rama `main` o mediante ejecución manual.
 
 ### 5.2 Etapas del pipeline
 
@@ -186,7 +188,57 @@ with:
   tags: ${{ steps.imagen.outputs.nombre }}:latest
 ```
 
-Construye la imagen y la publica en GHCR con la etiqueta latest.
+Construye la imagen y la publica en GHCR con la etiqueta `latest`.
+
+**Etapa 6. Descargar imagen publicada**
+
+```yaml
+- name: Descargar imagen publicada
+  run: docker pull ${{ steps.imagen.outputs.nombre }}:latest
+```
+
+Descarga la imagen que acaba de publicarse para comprobar que está disponible.
+
+**Etapa 7. Ejecutar contenedor para verificar**
+
+```yaml
+- name: Ejecutar contenedor para verificar
+  run: docker run -d --name electiva-fi-cd -p 3000:3000 ${{ steps.imagen.outputs.nombre }}:latest
+```
+
+Inicia un contenedor utilizando la imagen publicada.
+
+**Etapa 8. Verificar disponibilidad de la aplicación**
+
+```yaml
+- name: Verificar disponibilidad de la aplicación
+  run: |
+    for i in {1..30}; do
+      if curl -fsS http://localhost:3000/health; then
+        echo "Aplicación disponible correctamente"
+        exit 0
+      fi
+      echo "Esperando que la aplicación inicie..."
+      sleep 2
+    done
+    echo "La aplicación no respondió"
+    docker logs electiva-fi-cd
+    exit 1
+```
+
+Realiza intentos de conexión al endpoint `/health` para comprobar que la aplicación responde correctamente.
+
+Si la aplicación no responde después de los intentos establecidos, el proceso finaliza con error.
+
+**Etapa 9. Limpiar contenedor de prueba**
+
+```yaml
+- name: Limpiar contenedor de prueba
+  if: always()
+  run: docker rm -f electiva-fi-cd || true
+```
+
+Elimina el contenedor utilizado durante la verificación, incluso si alguna etapa anterior falla.
 
 ## 6. Configuración de permisos
 
@@ -219,9 +271,47 @@ ghcr.io/jcbeltre/electiva-fi
 latest
 ```
 
-Para consultar la imagen se puede acceder a la sección Packages del perfil o repositorio correspondiente.
+Para consultar la imagen se puede acceder a la sección Packages del repositorio correspondiente.
 
-## 8. Verificación de los pipelines
+## 8. Análisis de seguridad con CodeQL
+
+Se incorporó un workflow independiente para realizar análisis automatizado del código fuente.
+
+Archivo:
+
+```text
+.github/workflows/codeql.yml
+```
+
+CodeQL permite identificar posibles vulnerabilidades y problemas de seguridad mediante el análisis del código.
+
+Durante la implementación se ejecutó el workflow `CodeQL Security Analysis` desde GitHub Actions.
+
+El resultado de la ejecución fue exitoso. En la sección Code scanning del repositorio no se mostraban alertas abiertas al momento de la verificación.
+
+## 9. Auditoría de dependencias con npm audit
+
+Se ejecutó el comando:
+
+```powershell
+npm audit
+```
+
+La revisión inicial identificó 18 vulnerabilidades de severidad moderada relacionadas con dependencias del proyecto.
+
+Posteriormente se ejecutó:
+
+```powershell
+npm audit fix
+```
+
+El comando actualizó las dependencias que podían corregirse sin aplicar los cambios forzados.
+
+La revisión todavía mostró vulnerabilidades moderadas relacionadas con dependencias de Jest y glob. Por tanto, se recomienda continuar revisando las versiones afectadas y sus posibles actualizaciones.
+
+También se ejecutaron nuevamente las pruebas automatizadas, obteniendo 28 pruebas exitosas.
+
+## 10. Verificación de los pipelines
 
 Para comprobar los resultados:
 
@@ -231,31 +321,32 @@ Para comprobar los resultados:
 4. Abrir la ejecución correspondiente.
 5. Verificar el estado de cada etapa.
 
-Los estados permiten identificar si las actividades finalizaron correctamente.
-
-### Evidencias de ejecución
-
 Durante la implementación se obtuvieron los siguientes resultados:
 
 | Proceso | Resultado |
 |---|---|
 | Pipeline CI | Exitoso |
-| Descargar repositorio | Exitoso |
-| Configurar Node.js | Exitoso |
-| Instalar dependencias | Exitoso |
 | Pruebas automatizadas | Exitoso |
 | Análisis ESLint | Exitoso |
 | Construcción Docker | Exitoso |
 | Pipeline CD | Exitoso |
 | Publicación en GHCR | Exitoso |
+| Descarga de imagen publicada | Exitoso |
+| Ejecución del contenedor de prueba | Exitoso |
+| Verificación del endpoint `/health` | Exitoso |
+| Análisis CodeQL | Exitoso |
 
-## 9. Advertencias identificadas
+### Evidencias de ejecución
 
-Durante las ejecuciones se identificó una advertencia relacionada con la versión de Node.js 20 utilizada internamente por algunas acciones de GitHub.
+En GitHub Actions se verificaron ejecuciones exitosas de los workflows:
 
-La advertencia no impidió completar los pipelines, pero se recomienda mantener actualizadas las acciones utilizadas para evitar problemas de compatibilidad futuros.
+- CI - Electiva Fi.
+- CD - Electiva Fi.
+- CodeQL Security Analysis.
 
-## 10. Flujo general de CI/CD
+En el workflow de CD se confirmó que las etapas de descarga de imagen, ejecución del contenedor y verificación de disponibilidad finalizaron correctamente.
+
+## 11. Flujo general de CI/CD
 
 El proceso implementado sigue esta secuencia:
 
@@ -290,16 +381,31 @@ GitHub Actions - CD
 Publicación en GHCR
      |
      v
-Imagen Docker disponible
+Descarga de imagen publicada
+     |
+     v
+Ejecución del contenedor de prueba
+     |
+     v
+Verificación del endpoint /health
+     |
+     v
+Limpieza del contenedor
 ```
 
-## 11. Conclusión
+De forma complementaria, CodeQL realiza el análisis de seguridad del código fuente.
+
+## 12. Conclusión
 
 La implementación de CI/CD en Electiva-Fi permitió automatizar procesos importantes del ciclo de desarrollo de software.
 
-La integración de GitHub Actions, Docker y GHCR facilita la validación del código, la construcción de imágenes y la publicación de versiones del proyecto.
+La integración de GitHub Actions, Docker y GHCR facilita la validación del código, la construcción de imágenes, la publicación de versiones y la verificación automatizada de la disponibilidad de la aplicación.
 
-De esta manera, se aplican principios fundamentales de DevOps orientados a mejorar la calidad, la automatización y la distribución del software.
+Asimismo, la incorporación de CodeQL y la auditoría de dependencias fortalecen el proceso de revisión de seguridad.
+
+De esta manera, el proyecto aplica principios fundamentales de DevOps orientados a mejorar la calidad, la automatización, la seguridad y la distribución del software.
+
+**Nota:** El pipeline CD publica la imagen Docker y verifica su ejecución en un contenedor temporal. Esta implementación no representa todavía un despliegue permanente en un servidor de producción.
 
 ---
 
