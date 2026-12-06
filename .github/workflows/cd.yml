@@ -42,3 +42,28 @@ jobs:
           context: .
           push: true
           tags: ${{ steps.imagen.outputs.nombre }}:latest
+
+      - name: Descargar imagen publicada
+        run: docker pull ${{ steps.imagen.outputs.nombre }}:latest
+
+      - name: Ejecutar contenedor para verificar
+        run: |
+          docker run -d --name electiva-fi-cd -p 3000:3000 ${{ steps.imagen.outputs.nombre }}:latest
+
+      - name: Verificar disponibilidad de la aplicación
+        run: |
+          for i in {1..30}; do
+            if curl -fsS http://localhost:3000/health; then
+              echo "Aplicación disponible correctamente"
+              exit 0
+            fi
+            echo "Esperando que la aplicación inicie..."
+            sleep 2
+          done
+          echo "La aplicación no respondió"
+          docker logs electiva-fi-cd
+          exit 1
+
+      - name: Limpiar contenedor de prueba
+        if: always()
+        run: docker rm -f electiva-fi-cd || true
