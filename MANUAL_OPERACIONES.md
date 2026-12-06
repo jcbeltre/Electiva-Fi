@@ -7,6 +7,8 @@ Este manual describe los procedimientos necesarios para ejecutar, administrar, s
 
 La aplicación utiliza Node.js, Express, SQLite y Docker para proporcionar un entorno de ejecución controlado y reproducible.
 
+Además, incorpora herramientas de monitoreo y observabilidad como Prometheus, Grafana, Loki y Promtail, junto con procesos de integración continua, publicación de imágenes y análisis de seguridad mediante GitHub Actions y CodeQL.
+
 ## 2. Requisitos del sistema
 
 Para operar el proyecto se necesitan:
@@ -16,6 +18,7 @@ Para operar el proyecto se necesitan:
 - Git.
 - Acceso al repositorio de GitHub.
 - PowerShell o una terminal compatible.
+- Conexión a Internet para descargar imágenes y dependencias.
 
 ## 3. Iniciar la aplicación
 
@@ -29,15 +32,21 @@ docker compose up -d --build
 
 Este comando construye la imagen Docker y levanta los servicios definidos en Docker Compose.
 
+Para iniciar los servicios sin reconstruir la imagen:
+
+```bash
+docker compose up -d
+```
+
 ## 4. Verificar el funcionamiento
 
-Para comprobar que el contenedor está ejecutándose:
+Para comprobar que los contenedores están ejecutándose:
 
 ```bash
 docker compose ps
 ```
 
-El servicio principal debe aparecer como activo y saludable (healthy).
+El servicio principal debe aparecer activo y saludable (healthy).
 
 La aplicación utiliza el puerto 3000.
 
@@ -63,169 +72,103 @@ Este endpoint permite comprobar el estado operativo del servicio.
 
 ## 6. Consulta de métricas
 
-La aplicación proporciona información de monitoreo mediante:
+La aplicación proporciona información de monitoreo mediante dos endpoints.
 
-### Métricas generales
+### 6.1. Métricas generales
 
 ```powershell
 Invoke-RestMethod http://localhost:3000/metrics
 ```
 
-### Métricas Prometheus
+### 6.2. Métricas Prometheus
 
 ```text
 http://localhost:3000/metrics/prometheus
 ```
 
-Estas rutas permiten consultar información sobre el comportamiento de la aplicación.
+Este endpoint expone métricas en formato compatible con Prometheus, incluyendo:
 
-## 7. Consulta de registros (Logs)
+- Total de solicitudes HTTP.
+- Total de errores HTTP.
+- Duración de las solicitudes.
+- Cantidad de tareas.
+- Tiempo de actividad de la aplicación.
 
-Para consultar los últimos registros del servicio:
+## 7. Monitoreo con Prometheus
 
-```bash
-docker compose logs --tail=100 app
+Prometheus recopila periódicamente las métricas expuestas por la aplicación.
+
+Dirección local:
+
+http://localhost:9090
+
+Para comprobar que la aplicación está siendo monitoreada:
+
+1. Abrir Prometheus.
+2. Acceder a la sección Graph.
+3. Consultar la métrica:
+
+```promql
+up{job="electiva-fi"}
 ```
 
-Para mantener una visualización continua:
+Un resultado de 1 indica que Prometheus puede comunicarse correctamente con la aplicación.
 
-```bash
-docker compose logs -f app
+Otras consultas útiles:
+
+```promql
+app_tasks_total
 ```
 
-Los registros permiten identificar errores durante la ejecución y facilitar el diagnóstico de problemas.
-
-## 8. Administración de contenedores
-
-### Consultar contenedores
-
-```bash
-docker ps
+```promql
+sum(app_http_requests_total)
 ```
 
-### Detener la aplicación
-
-```bash
-docker compose stop
+```promql
+app_http_errors_total
 ```
 
-### Reiniciar la aplicación
+## 8. Visualización con Grafana
 
-```bash
-docker compose restart
-```
+Grafana permite visualizar las métricas recopiladas por Prometheus mediante paneles.
 
-### Levantar nuevamente los servicios
+Dirección local:
 
-```bash
-docker compose up -d
-```
+http://localhost:3001
 
-### Detener y eliminar los contenedores
+El proyecto cuenta con un dashboard denominado:
 
-```bash
-docker compose down
-```
+**Monitoreo DevOps - Electiva-Fi**
 
-Nota: El volumen de datos se conserva al ejecutar docker compose down, siempre que no se utilice la opción -v.
+Este dashboard presenta indicadores como:
 
-## 9. Persistencia de datos
+- Total de tareas.
+- Total de solicitudes HTTP.
+- Total de errores HTTP.
+- Tiempo de actividad de la aplicación.
 
-La aplicación utiliza SQLite como sistema de almacenamiento.
+Los paneles permiten observar el comportamiento del sistema de manera visual.
 
-La base de datos se encuentra configurada en:
+## 9. Centralización de registros con Loki y Promtail
+
+El proyecto utiliza Loki para almacenar y consultar registros, mientras que Promtail se encarga de recopilar los archivos de logs y enviarlos a Loki.
+
+### 9.1. Ubicación de los registros
+
+Los registros de la aplicación se almacenan en:
 
 ```text
-/data/tareas.db
+./logs/app.log
 ```
 
-Docker Compose utiliza un volumen para conservar la información de la aplicación.
-
-Esto permite mantener los datos aunque se detenga o se reconstruya el contenedor, siempre que se conserve el volumen correspondiente.
-
-## 10. Solución de problemas comunes
-
-| Problema | Posible solución |
-|---|---|
-| Docker no responde | Abrir Docker Desktop y verificar que esté iniciado |
-| El contenedor se reinicia | Consultar los logs con docker compose logs app |
-| No abre localhost:3000 | Verificar que el contenedor esté activo y el puerto publicado |
-| Error al construir la imagen | Revisar Dockerfile y dependencias |
-| Error de conexión con SQLite | Revisar la configuración y el volumen de datos |
-| El endpoint de salud no responde | Revisar los registros del servidor |
-
-## 11. Procedimiento de actualización
-
-Para actualizar la aplicación después de recibir cambios del repositorio:
-
-```bash
-git pull origin main
-```
-
-Reconstruir y levantar los servicios:
-
-```bash
-docker compose up -d --build
-```
-
-Verificar el estado:
-
-```bash
-docker compose ps
-```
-
-Consultar los registros:
-
-```bash
-docker compose logs --tail=100 app
-```
-
-## 12. Integración y despliegue continuo
-
-El proyecto utiliza GitHub Actions para automatizar procesos de integración y despliegue.
-
-### Integración continua (CI)
-
-Se ejecutan las siguientes actividades:
-
-- Descarga del repositorio.
-- Configuración de Node.js.
-- Instalación de dependencias.
-- Ejecución de pruebas automatizadas.
-- Análisis de código con ESLint.
-- Construcción de la imagen Docker.
-
-### Despliegue continuo (CD)
-
-Se construye y publica la imagen Docker en GitHub Container Registry (GHCR).
-
-Repositorio de imágenes:
+Dentro del contenedor, la ruta configurada es:
 
 ```text
-ghcr.io/jcbeltre/electiva-fi:latest
+/var/log/electiva-fi/app.log
 ```
 
-Los resultados de cada ejecución pueden consultarse desde la pestaña Actions del repositorio.
+### 9.2. Consultar los registros desde Grafana
 
-## 13. Buenas prácticas operativas
-
-- Verificar Docker Desktop antes de iniciar la aplicación.
-- Revisar los logs periódicamente.
-- Ejecutar las pruebas antes de integrar cambios.
-- Mantener actualizadas las dependencias.
-- No compartir contraseñas ni tokens.
-- Conservar los volúmenes de datos.
-- Verificar los pipelines después de cada modificación.
-
-## 14. Conclusión
-
-Este manual proporciona los procedimientos básicos para operar y supervisar Electiva-Fi.
-
-La utilización de Docker, SQLite, GitHub Actions y los mecanismos de monitoreo permite mantener un entorno de ejecución organizado, automatizado y más fácil de administrar.
-
----
-
-**Proyecto:** Electiva-Fi  
-**Asignatura:** Electiva I – Introducción a DevOps  
-**Repositorio:** https://github.com/jcbeltre/Electiva-Fi  
-**Institución:** Instituto Tecnológico de las Américas (ITLA)
+1. Abrir Grafana.
+2. Entrar en Explore.
+3. Seleccionar
